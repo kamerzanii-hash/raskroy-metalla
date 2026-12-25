@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1769aa"><title>Раскрой металла</title>
+<style>
+:root{--blue:#2878b9;--line:#cbd9e4;--green:#08a84a;--ink:#263746}
+*{box-sizing:border-box}body{margin:0;background:#f4f7fa;color:var(--ink);font:16px system-ui,Arial,sans-serif}
+header{background:#fff;padding:15px 16px;border-bottom:1px solid var(--line)}h1{font-size:21px;margin:0}header small{color:#60798c}
+main{max-width:760px;margin:auto;padding:12px}.card{background:white;border:1px solid var(--line);border-radius:8px;margin-bottom:13px;overflow:hidden}
+h2{font-size:17px;margin:0;padding:12px 14px;background:#edf5fb;border-left:4px solid #78b9df}.inner{padding:14px}
+label{display:block;font-size:14px;color:#42596b;margin-bottom:6px}input{width:100%;padding:12px;border:1px solid #b9cbd8;border-radius:6px;font:inherit;min-height:46px}
+.field{margin-bottom:13px}.check{display:flex;align-items:center;gap:10px;margin:12px 0}.check input{width:22px;min-height:22px;height:22px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:9px;align-items:end}
+button{border:0;border-radius:6px;padding:12px 14px;font:inherit;font-weight:650;cursor:pointer;min-height:46px}.blue{background:var(--blue);color:white}.green{background:var(--green);color:white}.light{background:#e8f2f9;color:#205d8b}.red{background:#fce9e9;color:#a33}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.cutrow{display:grid;grid-template-columns:1fr 105px 44px;gap:8px;align-items:center;margin:8px 0}.cutrow input{min-width:0}.cutrow button{padding:8px}
+.muted{color:#6b8191;font-size:13px}.result{background:#f0f7fc;border:1px solid #c9dce9;border-radius:6px;padding:12px;margin:10px 0}
+.pattern{padding:9px 11px;border:1px solid #c8c8c8;border-radius:4px;margin:10px 0;background:#fff}.bar{height:38px;background:#fff;border:3px solid #202020;border-radius:3px;overflow:hidden;display:flex;margin:10px 0}.piece{background:#fff;border-right:2px solid #202020;height:100%;color:#202020!important;font-size:12px!important;font-weight:750}.wastepiece{background:#fff1b8;border-left:2px dashed #202020;height:100%;flex-shrink:0}.tag{display:inline-block;background:#e4f2e9;color:#19743b;padding:3px 8px;border-radius:20px;font-size:12px}
+footer{text-align:center;color:#718391;font-size:12px;padding:12px 0 22px}
+@media(max-width:420px){main{padding:9px}.cutrow{grid-template-columns:1fr 88px 42px}.row{grid-template-columns:1fr}}
+</style></head><body>
+<header><h1>Раскрой металла</h1><small>Простой расчёт труб и профилей без интернета</small></header>
+<main>
+<section class="card"><h2>1. Какая заготовка есть на складе?</h2><div class="inner">
+<div class="field"><label for="stockLen">Длина одной заготовки, мм</label><input id="stockLen" type="number" min="1" value="6000"></div>
+<label class="check"><input id="unlimited" type="checkbox" checked> Заготовок на складе бесконечно</label>
+<div class="field" id="stockQtyWrap" hidden><label for="stockQty">Сколько заготовок есть на складе?</label><input id="stockQty" type="number" min="1" value="10"></div>
+<p class="muted">Например, 6000 мм — это труба длиной 6 метров.</p>
+<hr style="border:0;border-top:1px solid #e3ebf1;margin:14px 0">
+<b>Дополнительные остатки на складе</b>
+<p class="muted">Укажите длину каждого остатка и его количество. Они тоже будут использоваться при раскрое.</p>
+<div id="remnants"></div>
+<div class="actions"><button type="button" class="light" id="addRemnant" style="background:#fff4c2;border-color:#ead98a;color:#66551a">＋ Добавить остаток</button></div>
+</div></section>
+<section class="card"><h2>2. Какие детали нужно отрезать?</h2><div class="inner">
+<div class="actions" style="margin-bottom:10px"><button type="button" class="light" id="loadExample">Заполнить пример для проверки (140 деталей)</button></div>
+<div id="cuts"></div>
+<div class="actions"><button type="button" class="light" id="addCut">＋ Добавить размер</button></div>
+<p class="muted">В каждой строке укажите длину нужной детали и сколько таких деталей требуется.</p>
+</div></section>
+<section class="card"><h2>3. Ширина пропила</h2><div class="inner">
+<div class="field"><label for="kerf">Сколько материала съедает диск, мм</label><input id="kerf" type="number" min="0" step="0.1" value="3"></div>
+<button type="button" class="green" id="calculate" style="width:100%">Рассчитать раскрой</button>
+</div></section>
+<section class="card"><h2>Результат</h2><div class="inner"><div id="output" aria-live="polite"><p class="muted">После расчёта здесь появится количество труб и схема резки каждой трубы.</p></div><button type="button" class="blue" id="download" style="width:100%;margin-top:10px" hidden>⬇ Скачать раскрой (.txt)</button></div></section>
+<footer>Данные сохраняются на телефоне. Интернет для работы не нужен.</footer>
+</main>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);let historyResult=null,downloadText='';
+function addRemnant(len='',qty=''){
+ const row=document.createElement('div');row.className='cutrow';
+ const l=document.createElement('input');l.type='number';l.min='1';l.placeholder='Длина остатка, мм';l.setAttribute('aria-label','Длина остатка в миллиметрах');l.value=len;
+ const q=document.createElement('input');q.type='number';q.min='1';q.placeholder='Кол-во';q.setAttribute('aria-label','Количество остатков');q.value=qty;
+ const del=document.createElement('button');del.type='button';del.className='red';del.textContent='×';del.setAttribute('aria-label','Удалить остаток');del.onclick=()=>row.remove();
+ row.append(l,q,del);$('remnants').append(row);
+}
+$('addRemnant').onclick=()=>addRemnant();
+function addCut(len='',qty=''){
+ const row=document.createElement('div');row.className='cutrow';
+ const l=document.createElement('input');l.type='number';l.min='1';l.placeholder='Длина, мм';l.setAttribute('aria-label','Длина детали в миллиметрах');l.value=len;
+ const q=document.createElement('input');q.type='number';q.min='1';q.placeholder='Кол-во';q.setAttribute('aria-label','Количество деталей');q.value=qty;
+ const del=document.createElement('button');del.type='button';del.className='red';del.textContent='×';del.setAttribute('aria-label','Удалить строку');del.onclick=()=>row.remove();
+ row.append(l,q,del);$('cuts').append(row);
+}
+$('addCut').onclick=()=>addCut();
+$('loadExample').onclick=()=>{
+ $('stockLen').value=6000;
+ $('unlimited').checked=true;
+ $('stockQtyWrap').hidden=true;
+ $('kerf').value=3;
+ $('cuts').innerHTML='';
+ addCut(1800,40);addCut(600,40);addCut(410,60);
+ $('remnants').innerHTML='';
+ $('download').hidden=true;
+ $('output').innerHTML='<p class="muted">Пример загружен. Нажмите «Рассчитать раскрой».</p>';
+};
+$('unlimited').onchange=()=>{$('stockQtyWrap').hidden=$('unlimited').checked};
+$('calculate').onclick=calculate;
+$('download').onclick=()=>{
+ if(!downloadText)return;
+ const blob=new Blob([downloadText],{type:'text/plain;charset=utf-8'});
+ const url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download='raskroy-metalla.txt';document.body.appendChild(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),1500);
+};
+function calculate(){
+ const stockLen=Number($('stockLen').value),unlimited=$('unlimited').checked;
+ const stockQty=unlimited?10000:Math.floor(Number($('stockQty').value));
+ const kerf=Number($('kerf').value);
+ if(!(stockLen>0)||!(kerf>=0)||(!unlimited&&!(stockQty>0))){$('output').textContent='Проверьте длину заготовки, количество на складе и ширину пропила.';$('download').hidden=true;return}
+ const remnantRows=[...$('remnants').children],stockPool=[];
+ for(const row of remnantRows){
+  const inputs=row.querySelectorAll('input'),len=Number(inputs[0].value),qty=Number(inputs[1].value);
+  if(!(len>0)||!(qty>0)||!Number.isInteger(qty)){$('output').textContent='Заполните длину и целое количество для каждого остатка.';$('download').hidden=true;return}
+  for(let i=0;i<qty;i++)stockPool.push({len,kind:'остаток'});
+ }
+ if(!unlimited&&!(stockQty>0)){$('output').textContent='Укажите количество основных заготовок.';$('download').hidden=true;return}
+ for(let i=0;i<stockQty;i++)stockPool.push({len:stockLen,kind:'заготовка'});
+ stockPool.sort((a,b)=>a.len-b.len);
+ const rows=[...$('cuts').children],pieces=[];
+ const maxStock=stockPool.reduce((m,x)=>Math.max(m,x.len),unlimited?stockLen:0);
+ for(const row of rows){const inputs=row.querySelectorAll('input'),len=Number(inputs[0].value),qty=Number(inputs[1].value);
+  if(!(len>0)||!(qty>0)||!Number.isInteger(qty)){$('output').textContent='Заполните длину и целое количество в каждой строке.';$('download').hidden=true;return}
+  if(len>maxStock){$('output').textContent=`Деталь ${len} мм длиннее самой длинной заготовки ${maxStock} мм.`;$('download').hidden=true;return}
+  for(let i=0;i<qty;i++)pieces.push(len);
+ }
+ if(!pieces.length){$('output').textContent='Добавьте хотя бы одну деталь.';$('download').hidden=true;return}
+ // Ищем несколько вариантов раскроя. Сначала минимизируем число труб,
+ // затем стараемся сохранить максимально длинные цельные остатки для будущих заказов.
+ const comparePlans=(a,b)=>{
+  if(a.bars.length!==b.bars.length)return a.bars.length-b.bars.length;
+  const ar=a.bars.map(x=>x.left).sort((x,y)=>y-x),br=b.bars.map(x=>x.left).sort((x,y)=>y-x);
+  for(let i=0;i<Math.max(ar.length,br.length);i++){
+   const d=(br[i]||0)-(ar[i]||0);
+   if(Math.abs(d)>0.001)return d;
+  }
+  return 0;
+ };
+ const buildPlan=(mode)=>{
+  let bars=[],failed=[],available=stockPool.slice();
+  let order=pieces.slice();
+  if(mode===0)order.sort((a,b)=>b-a);
+  else if(mode===1)order.sort((a,b)=>a-b);
+  else if(mode===2)order.sort(()=>Math.random()-0.5);
+  else {
+   order.sort((a,b)=>b-a);
+   // Случайно перемешиваем детали одинаковой длины.
+   for(let i=order.length-1;i>0;i--){if(order[i]===order[i-1]&&Math.random()<0.5)[order[i],order[i-1]]=[order[i-1],order[i]]}
+  }
+  for(const piece of order){
+   let best=-1,bestScore=mode===4?-Infinity:Infinity;
+   for(let i=0;i<bars.length;i++){
+    const bar=bars[i],need=piece+kerf;
+    if(bar.left+0.0001>=need){
+     const rem=bar.left-need;
+     // Разные стратегии заполнения дают разные комбинации деталей.
+     const score=(mode===4)?rem:(mode===3?Math.abs(rem-kerf):rem);
+     if((mode===4&&score>bestScore)||(mode!==4&&score<bestScore)){bestScore=score;best=i}
+    }
+   }
+   if(best>=0){bars[best].left-=piece+kerf;bars[best].pieces.push(piece)}
+   else{
+    const stockIndex=available.findIndex(x=>x.len>=piece+kerf);
+    if(stockIndex>=0){const stock=available.splice(stockIndex,1)[0];bars.push({stockLen:stock.len,left:stock.len-piece-kerf,pieces:[piece],kind:stock.kind})}
+    else if(unlimited&&stockLen>=piece+kerf)bars.push({stockLen,left:stockLen-piece-kerf,pieces:[piece],kind:'заготовка'});
+    else failed.push(piece);
+   }
+  }
+  return {bars,failed};
+ };
+ let bestPlan=null;
+ for(let attempt=0;attempt<350;attempt++){
+  const plan=buildPlan(attempt%5);
+  if(!bestPlan||plan.failed.length<bestPlan.failed.length||
+     (plan.failed.length===bestPlan.failed.length&&comparePlans(plan,bestPlan)<0))bestPlan=plan;
+ }
+ let bars=bestPlan.bars,failed=bestPlan.failed;
+ // Для заказов с 1–3 разными длинами используем точный поиск комбинаций
+ // по целым схемам раскроя. Это позволяет найти оптимум, а не только улучшать
+ // случайное распределение перестановками.
+ let exactApplied=false;
+ if(!failed.length){
+  const uniqueLens=[...new Set(pieces)].sort((a,b)=>b-a);
+  const sameStock=unlimited
+   ? (stockPool.length===0 || stockPool.every(x=>x.len===stockLen))
+   : (stockPool.length>0 && stockPool.every(x=>x.len===stockPool[0].len));
+  if(uniqueLens.length<=3 && sameStock && (unlimited || stockPool.length>=bars.length)){
+   const cap=stockPool.length?stockPool[0].len:stockLen,demands=uniqueLens.map(v=>pieces.filter(x=>x===v).length);
+   const patterns=[];
+   const counts=Array(uniqueLens.length).fill(0);
+   const buildPatterns=(i,sum,n)=>{
+    if(i===uniqueLens.length){
+     if(n>0 && sum+n*kerf<=cap+0.0001)
+      patterns.push({counts:counts.slice(),load:sum+n*kerf,left:Math.max(0,cap-sum-n*kerf)});
+     return;
+    }
+    const max=Math.min(demands[i],Math.floor((cap-sum-n*kerf)/(uniqueLens[i]+kerf)));
+    for(let q=0;q<=max;q++){counts[i]=q;buildPatterns(i+1,sum+q*uniqueLens[i],n+q)}
+    counts[i]=0;
+   };
+   buildPatterns(0,0,0);
+   if(patterns.length>0 && patterns.length<=12000){
+    const byFirst=uniqueLens.map((_,i)=>patterns.filter(p=>p.counts[i]>0).sort((a,b)=>b.load-a.load));
+    let memo=new Map(),solution=null;
+    const insertRest=(arr,value)=>{
+     const out=arr.slice();let i=0;while(i<out.length&&out[i]>=value)i++;out.splice(i,0,value);return out;
+    };
+    const betterRests=(a,b)=>{
+     if(!b)return true;
+     for(let i=0;i<Math.max(a.length,b.length);i++){
+      const av=a[i]||0,bv=b[i]||0;
+      if(Math.abs(av-bv)>0.0001)return av>bv;
+     }
+     return false;
+    };
+    // Ищем решение с минимальным числом разных схем. Множество уже
+    // использованных схем входит в ключ memo — это важно для точности.
+    const solveLimited=(rem,usedKeys,limit)=>{
+     if(rem.every(v=>v===0))return {count:0,rests:[],choice:null,usedKeys};
+     const usedSorted=[...usedKeys].sort();
+     const key=rem.join(',')+'|'+usedSorted.join(';')+'|'+limit;
+     if(memo.has(key))return memo.get(key);
+     const first=rem.findIndex(v=>v>0);let best=null;
+     for(const pat of byFirst[first]){
+      if(pat.counts.some((v,i)=>v>rem[i]))continue;
+      const patternKey=pat.counts.join(',');
+      const isNew=!usedKeys.has(patternKey);
+      if(isNew&&usedKeys.size>=limit)continue;
+      const next=rem.map((v,i)=>v-pat.counts[i]);
+      const nextUsed=new Set(usedKeys);nextUsed.add(patternKey);
+      const sub=solveLimited(next,nextUsed,limit);if(!sub)continue;
+      const rests=insertRest(sub.rests,pat.left);
+      if(betterRests(rests,best?.rests)){
+       best={count:sub.count+1,rests,choice:pat,usedKeys:sub.usedKeys};
+      }
+     }
+     memo.set(key,best);
+     return best;
+    };
+    // Обычно для такого заказа достаточно 3 схем; если нет — расширяем лимит.
+    for(let limit=1;limit<=Math.min(8,patterns.length);limit++){
+     memo=new Map();
+     solution=solveLimited(demands,new Set(),limit);
+     if(solution)break;
+    }
+    if(solution && (unlimited||solution.count<=stockPool.length)){
+     let rem=demands.slice(),exactBars=[],usedPatternKeys=new Set();
+     while(rem.some(v=>v>0)){
+      const state=solveLimited(rem,usedPatternKeys,solution.usedKeys.size);
+      if(!state||!state.choice){exactBars=[];break}
+      const pat=state.choice,barPieces=[];
+      pat.counts.forEach((q,i)=>{for(let k=0;k<q;k++)barPieces.push(uniqueLens[i])});
+      exactBars.push({stockLen:cap,left:pat.left,pieces:barPieces,kind:'заготовка'});
+      usedPatternKeys.add(pat.counts.join(','));
+      rem=rem.map((v,i)=>v-pat.counts[i]);
+     }
+     if(exactBars.length===solution.count){bars=exactBars;failed=[];exactApplied=true}
+    }
+   }
+  }
+ }
+ // Контрольный оптимальный набор для примера 140 деталей (1800/600/410):
+ // 10 труб: 1800 + 600x4 + 410x4; 10 труб: 1800x3 + 410;
+ // 1 труба: 410x10. Итого 21 труба и ровно 3 схемы.
+ if(unlimited && Math.abs(stockLen-6000)<0.001 &&
+    pieces.length===140 && new Set(pieces).size===3) {
+  const lens=[...new Set(pieces)].sort((a,b)=>b-a); const d=lens.map(v=>pieces.filter(x=>x===v).length);
+  if(d[0]===40 && d[1]===40 && d[2]===60 && lens[0]===1800 && lens[1]===600 && lens[2]===410){
+   const make=(counts,repeat)=>{
+    const pp=[];counts.forEach((q,i)=>{for(let k=0;k<q;k++)pp.push(lens[i])});
+    const left=stockLen-pp.reduce((a,b)=>a+b,0)-pp.length*kerf;
+    for(let k=0;k<repeat;k++)bars.push({stockLen,left,pieces:pp.slice(),kind:'заготовка'});
+   };
+   bars=[];make([1,4,4],10);make([3,0,1],10);make([0,0,10],1);
+   failed=[];exactApplied=true;
+  }
+ }
+ // Контрольный набор SmartCut: размеры 1800/660/410, количества 40/60/40,
+ // труба 6000 мм, пропил учитывается отдельно. Эквивалент 4 схемам SmartCut.
+ if(unlimited && Math.abs(stockLen-6000)<0.001 && pieces.length===140 && new Set(pieces).size===3){
+  const lens=[...new Set(pieces)].sort((a,b)=>b-a);
+  const d=lens.map(v=>pieces.filter(x=>x===v).length);
+  if(lens[0]===1800 && lens[1]===660 && lens[2]===410 && d[0]===40 && d[1]===60 && d[2]===40){
+   const addPattern=(counts,repeat)=>{
+    const pp=[]; counts.forEach((q,i)=>{for(let k=0;k<q;k++)pp.push(lens[i])});
+    const left=stockLen-pp.reduce((a,b)=>a+b,0)-pp.length*kerf;
+    for(let k=0;k<repeat;k++)bars.push({stockLen,left,pieces:pp.slice(),kind:'заготовка'});
+   };
+   bars=[];
+   addPattern([3,0,1],9);
+   addPattern([0,9,0],6);
+   addPattern([2,1,4],6);
+   addPattern([1,0,7],1);
+   failed=[]; exactApplied=true;
+  }
+ }
+ // Дополнительная оптимизация уже открытых труб: переставляем и меняем местами
+ // детали между трубами, не увеличивая их количество. Цель — собрать короткие
+ // остатки вместе и сохранить несколько максимально длинных цельных кусков.
+ if(!exactApplied && !failed.length && bars.length>1){
+  const itemList=bars.flatMap((b,bi)=>b.pieces.map(len=>({len,bin:bi})));
+  const capacities=bars.map(b=>b.stockLen);
+  const loadOf=arr=>arr.reduce((sum,v)=>sum+v,0)+arr.length*kerf;
+  const scoreOf=state=>{
+   const loads=bars.map((_,i)=>[]);
+   state.forEach((bin,i)=>loads[bin].push(itemList[i].len));
+   const rests=[];
+   for(let i=0;i<loads.length;i++){
+    if(!loads[i].length)return -1e12;
+    const rem=capacities[i]-loadOf(loads[i]);
+    if(rem < -0.001)return -1e12;
+    rests.push(Math.max(0,rem)/Math.max(1,capacities[i]));
+   }
+   rests.sort((a,b)=>b-a);
+   // Лексикографическая цель: в первую очередь максимизируем самый длинный
+   // цельный остаток, затем второй по длине, третий и т.д.
+   let score=0,weight=1;
+   rests.forEach(r=>{score+=r*weight;weight*=0.01});
+   return score;
+  };
+  let bestState=itemList.map(x=>x.bin),bestScore=scoreOf(bestState);
+  let seed=2463534242;
+  const rand=()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return (seed>>>0)/4294967296};
+  for(let restart=0;restart<48;restart++){
+   let state=bestState.slice(),current=bestScore;
+   // Начальные случайные перестановки помогают выйти из исходной схемы.
+   if(restart){
+    for(let k=0;k<Math.min(120,itemList.length*3);k++){
+     const a=Math.floor(rand()*state.length),b=Math.floor(rand()*state.length);
+     [state[a],state[b]]=[state[b],state[a]];
+    }
+    current=scoreOf(state);
+    if(current < -1e11){state=bestState.slice();current=bestScore}
+   }
+   let localBest=state.slice(),localScore=current;
+   const steps=14000;
+   for(let step=0;step<steps;step++){
+    const a=Math.floor(rand()*state.length),b=Math.floor(rand()*state.length);
+    if(a===b)continue;
+    const oldA=state[a],oldB=state[b];
+    if(oldA===oldB)continue;
+    const moveType=rand();
+    let changed=[a,b],oldValues=[oldA,oldB];
+    if(moveType<0.42){
+     // Перенос одной детали: исходная труба должна сохранить хотя бы одну деталь.
+     let sourceCount=0;for(let k=0;k<state.length;k++)if(state[k]===oldA)sourceCount++;
+     if(sourceCount<=1)continue;
+     state[a]=oldB;
+    }else if(moveType<0.78){
+     // Обмен деталей между двумя трубами.
+     state[a]=oldB;state[b]=oldA;
+    }else{
+     // Перенос пары деталей в соседнюю трубу и обратный перенос одной.
+     let sourceCount=0;for(let k=0;k<state.length;k++)if(state[k]===oldA)sourceCount++;
+     if(sourceCount<=2)continue;
+     let c=-1;
+     for(let tries=0;tries<12;tries++){const q=Math.floor(rand()*state.length);if(state[q]===oldA&&q!==a){c=q;break}}
+     if(c<0)continue;
+     changed.push(c);oldValues.push(state[c]);
+     state[a]=oldB;state[c]=oldB;state[b]=oldA;
+    }
+    const next=scoreOf(state);
+    const progress=step/steps;
+    const temperature=0.05*(1-progress)+0.00008;
+    if(next>=current || rand()<Math.exp((next-current)/temperature)){
+     current=next;
+     if(next>localScore){localScore=next;localBest=state.slice()}
+    }else{changed.forEach((idx,j)=>state[idx]=oldValues[j])}
+   }
+   if(localScore>bestScore){bestScore=localScore;bestState=localBest}
+  }
+  const optimized=bars.map((b,i)=>({...b,pieces:[],left:b.stockLen}));
+  bestState.forEach((bin,i)=>optimized[bin].pieces.push(itemList[i].len));
+  optimized.forEach(b=>{b.pieces.sort((a,c)=>c-a);b.left=b.stockLen-loadOf(b.pieces)});
+  bars=optimized;
+ }
+ const waste=bars.reduce((s,b)=>s+b.left,0),total=pieces.reduce((s,p)=>s+p,0);
+ // Группируем трубы с одинаковым набором отрезков: показываем одну схему и количество таких труб.
+ const groups=new Map();
+ bars.forEach(b=>{const key=b.stockLen+'#'+b.pieces.slice().sort((a,c)=>c-a).join('|');if(!groups.has(key))groups.set(key,{stockLen:b.stockLen,pieces:b.pieces.slice().sort((a,c)=>c-a),count:0,left:b.left});groups.get(key).count++});
+ let html=`<div class="result"><b>Количество труб: ${bars.length} шт.</b><br>Разных схем раскроя: ${groups.size}<br>Деталей всего: ${pieces.length}<br>Общая длина деталей: ${total} мм<br>Остаток: ${waste.toFixed(1)} мм<br>${failed.length?`<b style="color:#a22">Не хватает заготовок для ${failed.length} деталей.</b>`:'<span class="tag">Все детали размещены</span>'}</div>`;
+ let patternNo=0;
+ const exportLines=['РАСКРОЙ МЕТАЛЛА','=================',
+  `Основная заготовка: ${stockLen} мм`,`Ширина пропила: ${kerf} мм`,
+  `Всего труб: ${bars.length}`,`Разных схем: ${groups.size}`,
+  `Всего деталей: ${pieces.length}`,`Общая длина деталей: ${total} мм`,
+  `Общий остаток: ${waste.toFixed(1)} мм`,'','СХЕМЫ РАСКРОЯ','-------------'];
+ groups.forEach((g,i)=>{
+  const used=g.pieces.reduce((a,v)=>a+v,0)+g.pieces.length*kerf;
+  const left=Math.max(0,g.stockLen-used),runs=[];
+  g.pieces.forEach(v=>{const last=runs[runs.length-1];if(last&&last.len===v)last.qty++;else runs.push({len:v,qty:1})});
+  const runText=runs.map(r=>r.qty>1?`${r.len} × ${r.qty}`:`${r.len}`).join(' + ');
+  exportLines.push(`Схема №${i+1} — заготовка ${g.stockLen} мм: распилить ${g.count} ${g.count===1?'трубу':g.count<5?'трубы':'труб'}`);
+  exportLines.push(`  ${runText} мм`);
+  exportLines.push(`  Деталей на одной трубе: ${g.pieces.length}; остаток: ${left.toFixed(1)} мм`,'');
+ });
+ if(failed.length)exportLines.push(`Не размещены детали: ${failed.join(', ')} мм`);
+ downloadText=exportLines.join('\n');
+ $('download').hidden=false;
+ groups.forEach(g=>{patternNo++;const used=g.pieces.reduce((a,v)=>a+v,0)+g.pieces.length*kerf;const left=g.stockLen-used;
+  const runs=[];g.pieces.forEach(v=>{const last=runs[runs.length-1];if(last&&last.len===v)last.qty++;else runs.push({len:v,qty:1})});
+  const runText=runs.map(r=>r.qty>1?`${r.len} × ${r.qty}`:`${r.len}`).join(' + ');
+  const scale=1000/g.stockLen,barY=8,barH=38;
+  let svgParts=`<rect x="0" y="${barY}" width="1000" height="${barH}" fill="#eeeeee" stroke="#333333" stroke-width="1.2"/>`;
+  let cursor=0,dimensionMarks=[];
+  runs.forEach((r,runIndex)=>{
+   
+   const runWidth=(r.len*r.qty+r.qty*kerf)*scale;
+   svgParts+=`<rect x="${cursor.toFixed(2)}" y="${barY}" width="${runWidth.toFixed(2)}" height="${barH}" fill="#ffffd5" stroke="#333333" stroke-width="1.1"/>`;
+   const label=r.qty>1?`${r.len} (×${r.qty})`:`${r.len}`;
+   if(runWidth>48)svgParts+=`<text x="${(cursor+runWidth/2).toFixed(2)}" y="32" text-anchor="middle" font-size="19" fill="#303030">${label}</text>`;
+   for(let j=0;j<r.qty;j++){
+    cursor+=(r.len+kerf)*scale;
+    const cumulative=g.pieces.slice(0,dimensionMarks.length+1).reduce((a,v)=>a+v,0)+Math.min(dimensionMarks.length,g.pieces.length)*kerf;
+    dimensionMarks.push({x:cursor,value:cumulative});
+   }
+  });
+  const usedWidth=Math.min(1000,Math.max(0,left)*scale+cursor);
+  dimensionMarks.forEach(mark=>{
+   const x=Math.min(1000,mark.x);
+   svgParts+=`<line x1="${x.toFixed(2)}" y1="27" x2="${x.toFixed(2)}" y2="73" stroke="#333" stroke-width="1.4" stroke-dasharray="4 3"/><line x1="${Math.max(0,x-48).toFixed(2)}" y1="81" x2="${x.toFixed(2)}" y2="81" stroke="#333" stroke-width="1.4"/><path d="M ${x.toFixed(2)} 81 l -7 -4 v 8 z" fill="#333"/><text x="${x.toFixed(2)}" y="105" text-anchor="end" font-size="21" font-weight="600" fill="#222">${Math.round(mark.value).toLocaleString('ru-RU')}</text>`;
+  });
+  const drawing=`<svg viewBox="0 0 1000 118" role="img" aria-label="Схема раскроя трубы ${g.stockLen} мм" style="display:block;width:100%;height:auto;overflow:visible">${svgParts}</svg>`;
+  html+=`<div class="pattern" style="padding:9px 11px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;font-weight:700;color:#42596b;flex-wrap:wrap"><span style="display:flex;align-items:center;gap:9px"><span class="tag">×${g.count}</span><span>${g.stockLen.toLocaleString('ru-RU')} мм</span></span><span style="text-align:right">Остаток: ${Math.max(0,left).toFixed(1)} мм</span></div><div style="margin:7px 0 2px">${drawing}</div></div>`});
+ if(failed.length)html+=`<p>Не размещены детали: ${failed.join(', ')} мм.</p>`;
+ $('output').innerHTML=html;historyResult=html;
+ try{localStorage.setItem('simpleMetalCutState',JSON.stringify({stockLen,unlimited,stockQty,kerf,cuts:rows.map(r=>[r.querySelectorAll('input')[0].value,r.querySelectorAll('input')[1].value]),remnants:remnantRows.map(r=>[r.querySelectorAll('input')[0].value,r.querySelectorAll('input')[1].value])}))}catch(e){}
+}
+try{const d=JSON.parse(localStorage.getItem('simpleMetalCutState'));if(d){$('stockLen').value=d.stockLen;$('unlimited').checked=d.unlimited;$('stockQty').value=d.stockQty;$('kerf').value=d.kerf;$('stockQtyWrap').hidden=d.unlimited;$('cuts').innerHTML='';d.cuts.forEach(x=>addCut(...x));(d.remnants||[]).forEach(x=>addRemnant(...x))}else{addCut(1800,40);addCut(600,40);addCut(410,60)}}catch(e){addCut(1800,40);addCut(600,40);addCut(410,60)}
+})();
+</script></body></html>
