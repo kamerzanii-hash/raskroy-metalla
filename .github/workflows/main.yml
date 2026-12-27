@@ -1,0 +1,40 @@
+name: Скомпилировать APK для Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "main" ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Скачать исходный код
+        uses: actions/checkout@v4
+
+      - name: Настроить Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Настроить Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Настроить Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Собрать APK
+        run: gradle --no-daemon assembleDebug
+
+      - name: Загрузить APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: raskroy-metalla-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
